@@ -10,10 +10,11 @@
 """
 
 import logging
-from datetime import date, timedelta
+from datetime import date
 from typing import Optional, List, Dict, Any
 
 import pandas as pd
+from sqlalchemy import and_, desc, select
 
 from src.storage import DatabaseManager, StockDaily
 
@@ -50,7 +51,7 @@ class StockRepository:
         try:
             return self.db.get_latest_data(code, days)
         except Exception as e:
-            logger.error(f"获取最新数据失败: {e}")
+            logger.error(f"Failed to get latest data: {e}")
             return []
     
     def get_range(
@@ -73,7 +74,7 @@ class StockRepository:
         try:
             return self.db.get_data_range(code, start_date, end_date)
         except Exception as e:
-            logger.error(f"获取日期范围数据失败: {e}")
+            logger.error(f"Failed to get date range data: {e}")
             return []
     
     def save_dataframe(
@@ -96,7 +97,7 @@ class StockRepository:
         try:
             return self.db.save_daily_data(df, code, data_source)
         except Exception as e:
-            logger.error(f"保存日线数据失败: {e}")
+            logger.error(f"Failed to save daily data: {e}")
             return 0
     
     def has_today_data(self, code: str, target_date: Optional[date] = None) -> bool:
@@ -113,7 +114,7 @@ class StockRepository:
         try:
             return self.db.has_today_data(code, target_date)
         except Exception as e:
-            logger.error(f"检查数据存在失败: {e}")
+            logger.error(f"Failed to check data existence: {e}")
             return False
     
     def get_analysis_context(
@@ -134,5 +135,37 @@ class StockRepository:
         try:
             return self.db.get_analysis_context(code, target_date)
         except Exception as e:
-            logger.error(f"获取分析上下文失败: {e}")
+            logger.error(f"Failed to get analysis context: {e}")
             return None
+
+    def get_start_daily(self, *, code: str, analysis_date: date) -> Optional[StockDaily]:
+        """Return StockDaily for analysis_date (preferred) or nearest previous date."""
+        with self.db.get_session() as session:
+            row = session.execute(
+                select(StockDaily)
+                .where(and_(StockDaily.code == code, StockDaily.date <= analysis_date))
+                .order_by(desc(StockDaily.date))
+                .limit(1)
+            ).scalar_one_or_none()
+            return row
+
+    def get_daily_on_date(self, *, code: str, target_date: date) -> Optional[StockDaily]:
+        """Return StockDaily for the exact target_date without trading-day fallback."""
+        with self.db.get_session() as session:
+            row = session.execute(
+                select(StockDaily)
+                .where(and_(StockDaily.code == code, StockDaily.date == target_date))
+                .limit(1)
+            ).scalar_one_or_none()
+            return row
+
+    def get_forward_bars(self, *, code: str, analysis_date: date, eval_window_days: int) -> List[StockDaily]:
+        """Return forward daily bars after analysis_date, up to eval_window_days."""
+        with self.db.get_session() as session:
+            rows = session.execute(
+                select(StockDaily)
+                .where(and_(StockDaily.code == code, StockDaily.date > analysis_date))
+                .order_by(StockDaily.date)
+                .limit(eval_window_days)
+            ).scalars().all()
+            return list(rows)

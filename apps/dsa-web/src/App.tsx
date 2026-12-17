@@ -1,104 +1,131 @@
 import type React from 'react';
-import {BrowserRouter as Router, Routes, Route, NavLink} from 'react-router-dom';
-import HomePage from './pages/HomePage';
-import NotFoundPage from './pages/NotFoundPage';
+import { lazy, useEffect, useMemo } from 'react';
+import {
+  Navigate,
+  createBrowserRouter,
+  useLocation,
+  RouterProvider,
+} from 'react-router-dom';
+import { ApiErrorAlert, Shell } from './components/common';
+import {
+  PageLoadingFallback,
+  RouteOutletBoundary,
+  StandaloneRouteBoundary,
+} from './components/layout/RouteBoundary';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { UiLanguageProvider, useUiLanguage } from './contexts/UiLanguageContext';
+import { useAgentChatStore } from './stores/agentChatStore';
+import { resolveLoginRedirect } from './utils/loginRedirect';
 import './App.css';
 
-// 侧边导航图标
-const HomeIcon: React.FC<{ active?: boolean }> = ({active}) => (
-    <svg className="w-6 h-6" fill={active ? 'currentColor' : 'none'} stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
-              d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
-    </svg>
-);
+const HomePage = lazy(() => import('./pages/HomePage'));
+const BacktestPage = lazy(() => import('./pages/BacktestPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
+const ChatPage = lazy(() => import('./pages/ChatPage'));
+const PortfolioPage = lazy(() => import('./pages/PortfolioPage'));
+const DecisionSignalsPage = lazy(() => import('./pages/DecisionSignalsPage'));
+const AlertsPage = lazy(() => import('./pages/AlertsPage'));
+const TokenUsagePage = lazy(() => import('./pages/TokenUsagePage'));
+const StockScreeningPage = lazy(() => import('./pages/StockScreeningPage'));
+const DataCenterPage = lazy(() => import('./pages/DataCenterPage'));
 
-const SettingsIcon: React.FC = () => (
-    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
-              d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
-    </svg>
-);
+const AppContent: React.FC = () => {
+  const location = useLocation();
+  const { authEnabled, loggedIn, isLoading, loadError, refreshStatus } = useAuth();
+  const { t } = useUiLanguage();
 
-type DockItem = {
-    key: string;
-    label: string;
-    to: string;
-    icon: React.FC<{ active?: boolean }>;
+  useEffect(() => {
+    useAgentChatStore.getState().setCurrentRoute(location.pathname);
+  }, [location.pathname]);
+
+  if (isLoading) {
+    return <PageLoadingFallback />;
+  }
+
+  if (loadError) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-base px-4">
+        <div className="w-full max-w-lg">
+          <ApiErrorAlert error={loadError} />
+        </div>
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={() => void refreshStatus()}
+        >
+          {t('common.retry')}
+        </button>
+      </div>
+    );
+  }
+
+  if (authEnabled && !loggedIn) {
+    if (location.pathname === '/login') {
+      return (
+        <StandaloneRouteBoundary>
+          <LoginPage />
+        </StandaloneRouteBoundary>
+      );
+    }
+    const redirect = encodeURIComponent(location.pathname + location.search + location.hash);
+    return <Navigate to={`/login?redirect=${redirect}`} replace />;
+  }
+
+  if (location.pathname === '/login') {
+    // Auth refresh may render this boundary before LoginPage's submit resolves.
+    // Both paths must choose the same validated destination.
+    const redirect = resolveLoginRedirect(new URLSearchParams(location.search).get('redirect'));
+    return <Navigate to={redirect} replace />;
+  }
+
+  return (
+    <Shell>
+      <RouteOutletBoundary />
+    </Shell>
+  );
 };
 
-const NAV_ITEMS: DockItem[] = [
-    {
-        key: 'home',
-        label: '首页',
-        to: '/',
-        icon: HomeIcon,
-    },
+const routeChildren = [
+  { path: '/', element: <HomePage /> },
+  { path: '/chat', element: <ChatPage /> },
+  { path: '/portfolio', element: <PortfolioPage /> },
+  { path: '/decision-signals', element: <DecisionSignalsPage /> },
+  { path: '/screening', element: <StockScreeningPage /> },
+  { path: '/data', element: <DataCenterPage /> },
+  { path: '/backtest', element: <BacktestPage /> },
+  { path: '/alerts', element: <AlertsPage /> },
+  { path: '/usage', element: <TokenUsagePage /> },
+  { path: '/settings', element: <SettingsPage /> },
+  { path: '*', element: <NotFoundPage /> },
 ];
 
-// Dock 导航栏
-const DockNav: React.FC = () => {
-    return (
-        <aside className="dock-nav" aria-label="主导航">
-            <div className="dock-surface">
-                <NavLink to="/" className="dock-logo" title="首页" aria-label="首页">
-                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                              d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/>
-                    </svg>
-                </NavLink>
-
-                <nav className="dock-items" aria-label="页面">
-                    {NAV_ITEMS.map((item) => {
-                        const Icon = item.icon;
-                        return (
-                            <NavLink
-                                key={item.key}
-                                to={item.to}
-                                end={item.to === '/'}
-                                title={item.label}
-                                aria-label={item.label}
-                                className={({isActive}) => `dock-item${isActive ? ' is-active' : ''}`}
-                            >
-                                {({isActive}) => <Icon active={isActive}/>}
-                            </NavLink>
-                        );
-                    })}
-                </nav>
-
-                <div className="dock-footer">
-                    <button
-                        type="button"
-                        className="dock-item is-placeholder"
-                        title="设置（即将推出）"
-                        aria-disabled="true"
-                        disabled
-                    >
-                        <SettingsIcon/>
-                    </button>
-                </div>
-            </div>
-        </aside>
-    );
-};
-
 const App: React.FC = () => {
-    return (
-        <Router>
-            <div className="flex min-h-screen bg-base">
-                {/* Dock 导航 */}
-                <DockNav/>
+  // Construct the data router lazily on first mount. `createBrowserRouter`
+  // reads `window.location` at construction time, so for it to honour the
+  // current URL (especially under tests that `window.history.pushState(...)`
+  // before rendering, and to react when navigating the same module instance
+  // across different entry URLs) it must be built inside the React tree, not
+  // at module import time.
+  const router = useMemo(
+    () =>
+      createBrowserRouter([
+        {
+          element: <AppContent />,
+          children: routeChildren,
+        },
+      ]),
+    [],
+  );
 
-                {/* 主内容区 */}
-                <main className="flex-1 dock-safe-area">
-                    <Routes>
-                        <Route path="/" element={<HomePage/>}/>
-                        <Route path="*" element={<NotFoundPage/>}/>
-                    </Routes>
-                </main>
-            </div>
-        </Router>
-    );
+  return (
+    <UiLanguageProvider>
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
+    </UiLanguageProvider>
+  );
 };
 
 export default App;
